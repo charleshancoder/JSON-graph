@@ -1213,6 +1213,41 @@ select:focus-visible {
   white-space: nowrap;
 }
 
+.json-graph-toolbar-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--soft-rule);
+}
+
+.json-graph-mode-toggle {
+  display: inline-flex;
+  height: 28px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.json-graph-mode-button {
+  min-width: 34px;
+  padding: 0 7px;
+  border: 0;
+  border-right: 1px solid var(--soft-rule);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.json-graph-mode-button:last-child {
+  border-right: 0;
+}
+
+.json-graph-mode-button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
 .json-graph-toolbar-button,
 .json-graph-fullscreen-button {
   display: inline-flex;
@@ -1242,6 +1277,114 @@ select:focus-visible {
 .json-graph-toolbar-button:disabled {
   cursor: not-allowed;
   opacity: 0.4;
+}
+
+.json-graph-3d-stage {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--canvas);
+  outline: none;
+  touch-action: none;
+  cursor: grab;
+}
+
+.json-graph-3d-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.json-graph-3d-canvas,
+.json-graph-3d-nodes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.json-graph-3d-canvas {
+  display: block;
+  pointer-events: none;
+}
+
+.json-graph-3d-nodes {
+  pointer-events: none;
+  perspective: 1200px;
+}
+
+.json-graph-3d-node {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  transform-origin: center;
+  pointer-events: auto;
+  will-change: transform, opacity;
+  overflow: hidden;
+}
+
+.json-graph-3d-node.is-hovered {
+  box-shadow: 0 5px 16px #24252124;
+}
+
+.json-graph-3d-node.is-compact .json-graph-properties,
+.json-graph-3d-node.is-compact .json-graph-path {
+  display: none;
+}
+
+.json-graph-3d-hint {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 12;
+  max-width: calc(100% - 24px);
+  padding: 5px 8px;
+  border: 1px solid var(--soft-rule);
+  background: #f8f7f2eb;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.json-graph-3d-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 12;
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  background: #f8f7f2eb;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 8px #24252110;
+}
+
+.json-graph-3d-control-button {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.json-graph-3d-control-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.json-graph-3d-control-button:hover,
+.json-graph-3d-control-button.is-active {
+  border-color: var(--rule);
+  background: var(--canvas);
 }
 
 .json-graph-node {

@@ -13,6 +13,7 @@ import {
   getExpandableArrayIds,
   getVisibleJsonGraph,
 } from "./jsonGraph.js";
+import GraphToolbar from "./GraphToolbar.jsx";
 
 const nodeTypes = {
   object: JsonGraphNode,
@@ -276,6 +277,8 @@ export default function JsonGraph({
   onToggleAllArrays,
   layoutKey,
   documentVersion = 0,
+  graphMode = "2d",
+  onChangeGraphMode = () => {},
 }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const fullscreenButtonRef = useRef(null);
@@ -378,33 +381,17 @@ export default function JsonGraph({
       aria-label={isFullscreen ? "Fullscreen JSON object graph" : "JSON object graph"}
     >
       <div className="json-graph-canvas">
-        <div className="json-graph-floating-bar" role="toolbar" aria-label="Graph controls">
-          <span className="json-graph-node-count">
-            {graph.nodes.length} {graph.nodes.length === 1 ? "node" : "nodes"}
-          </span>
-          <button
-            className="json-graph-toolbar-button"
-            type="button"
-            disabled={expandableArrayIds.length === 0}
-            aria-pressed={allArraysExpanded}
-            aria-label={allArraysExpanded ? "Collapse all arrays" : "Expand all arrays"}
-            title={allArraysExpanded ? "Collapse all arrays" : "Expand all arrays"}
-            onClick={handleToggleAll}
-          >
-            {allArraysExpanded ? <CollapseAllIcon /> : <ExpandAllIcon />}
-          </button>
-          <button
-            ref={fullscreenButtonRef}
-            className="json-graph-fullscreen-button"
-            type="button"
-            aria-pressed={isFullscreen}
-            aria-label={isFullscreen ? "Exit full screen graph" : "Show graph full screen"}
-            title={isFullscreen ? "Exit full screen (Esc)" : "Full screen"}
-            onClick={() => setIsFullscreen((current) => !current)}
-          >
-            {isFullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}
-          </button>
-        </div>
+        <GraphToolbar
+          nodeCount={graph.nodes.length}
+          graphMode={graphMode}
+          onChangeGraphMode={onChangeGraphMode}
+          hasExpandableArrays={expandableArrayIds.length > 0}
+          allArraysExpanded={allArraysExpanded}
+          onToggleAll={handleToggleAll}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={() => setIsFullscreen((current) => !current)}
+          fullscreenButtonRef={fullscreenButtonRef}
+        />
 
         <ReactFlow
           nodes={displayNodes}

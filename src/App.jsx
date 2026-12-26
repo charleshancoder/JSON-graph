@@ -26,6 +26,7 @@ const savedSourceKey = "json-graph.source";
 const savedPinKey = "json-graph.drawerPinned";
 const defaultDrawerWidth = 440;
 const JsonGraph = lazy(() => import("./JsonGraph.jsx"));
+const JsonGraph3D = lazy(() => import("./JsonGraph3D.jsx"));
 
 function readInitialState() {
   let initialSource = "";
@@ -78,6 +79,7 @@ export default function App() {
   const [focusErrorRequest, setFocusErrorRequest] = useState({ version: 0 });
 
   const [activeDataView, setActiveDataView] = useState("graph");
+  const [graphMode, setGraphMode] = useState("2d");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
   const [expandedArrayIds, setExpandedArrayIds] = useState(() => new Set());
@@ -742,15 +744,31 @@ export default function App() {
                     </div>
                   }
                 >
-                  <JsonGraph
-                    value={activeValue}
-                    searchQuery={searchQuery}
-                    expandedArrayIds={expandedArrayIds}
-                    onToggleArray={handleToggleArray}
-                    onToggleAllArrays={handleToggleAllArrays}
-                    layoutKey={isDrawerOpen && isDrawerPinned ? "split" : "full"}
-                    documentVersion={documentVersion}
-                  />
+                  {graphMode === "3d" ? (
+                    <JsonGraph3D
+                      value={activeValue}
+                      searchQuery={searchQuery}
+                      expandedArrayIds={expandedArrayIds}
+                      onToggleArray={handleToggleArray}
+                      onToggleAllArrays={handleToggleAllArrays}
+                      layoutKey={isDrawerOpen && isDrawerPinned ? "split" : "full"}
+                      documentVersion={documentVersion}
+                      graphMode={graphMode}
+                      onChangeGraphMode={setGraphMode}
+                    />
+                  ) : (
+                    <JsonGraph
+                      value={activeValue}
+                      searchQuery={searchQuery}
+                      expandedArrayIds={expandedArrayIds}
+                      onToggleArray={handleToggleArray}
+                      onToggleAllArrays={handleToggleAllArrays}
+                      layoutKey={isDrawerOpen && isDrawerPinned ? "split" : "full"}
+                      documentVersion={documentVersion}
+                      graphMode={graphMode}
+                      onChangeGraphMode={setGraphMode}
+                    />
+                  )}
                 </Suspense>
               )}
             </main>
