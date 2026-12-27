@@ -1320,16 +1320,37 @@ select:focus-visible {
   perspective: 1200px;
 }
 
-.json-graph-3d-node {
+.json-graph-3d-node-wrap {
   position: absolute;
   left: 0;
   top: 0;
-  max-width: none;
   transform-origin: center;
-  pointer-events: auto;
+  pointer-events: none;
   will-change: transform, opacity;
+}
+
+.json-graph-3d-slab {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.json-graph-3d-node {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  pointer-events: auto;
   overflow: hidden;
   box-shadow: none;
+}
+
+.json-graph-3d-node.is-dimmed {
+  opacity: 1;
 }
 
 .json-graph-3d-node.is-hovered {

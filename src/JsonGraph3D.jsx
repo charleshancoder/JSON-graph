@@ -265,24 +265,35 @@ const SLAB_PALETTES = Object.freeze({
   },
 });
 
-function drawQuad(ctx, a, b, c, d, fill, stroke, lineWidth) {
-  ctx.beginPath();
-  ctx.moveTo(a.x, a.y);
-  ctx.lineTo(b.x, b.y);
-  ctx.lineTo(c.x, c.y);
-  ctx.lineTo(d.x, d.y);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  if (stroke) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = lineWidth;
-    ctx.stroke();
+function toLocalPoints(slab, node, proj, scale, a, b, c, d) {
+  const halfW = node.width / 2;
+  const halfH = node.height / 2;
+  const pts = [a, b, c, d];
+  let out = "";
+  for (let i = 0; i < 4; i += 1) {
+    const lx = (pts[i].x - proj.x) / scale + halfW;
+    const ly = (pts[i].y - proj.y) / scale + halfH;
+    out += i === 0 ? `${lx.toFixed(1)},${ly.toFixed(1)}` : ` ${lx.toFixed(1)},${ly.toFixed(1)}`;
   }
+  return out;
 }
 
-function drawNodeSlab(ctx, slab, kind, options) {
-  const { isDimmed, isHovered, isMatch, opacity } = options;
+function updateSlabFace(poly, show, points, fill, stroke, strokeWidth) {
+  if (!poly) return;
+  if (!show) {
+    poly.setAttribute("visibility", "hidden");
+    return;
+  }
+  poly.setAttribute("visibility", "visible");
+  poly.setAttribute("points", points);
+  poly.setAttribute("fill", fill);
+  poly.setAttribute("stroke", stroke);
+  poly.setAttribute("stroke-width", strokeWidth);
+}
+
+function updateNodeSlabSvg(svgEl, slab, node, proj, scale, kind, options) {
+  if (!svgEl) return;
+  const { isDimmed, isHovered, isMatch } = options;
   const { front, back } = slab;
   const palette = isDimmed
     ? SLAB_PALETTES.dimmed
@@ -300,34 +311,48 @@ function drawNodeSlab(ctx, slab, kind, options) {
     : isHovered
       ? "#24252190"
       : palette.topEdge;
-  const lineWidth = isHovered ? 1.15 : 0.9;
-
-  ctx.save();
-  ctx.globalAlpha = opacity;
-  ctx.lineJoin = "round";
+  const strokeWidth = ((isHovered ? 1.15 : 0.9) / Math.max(0.24, scale)).toFixed(2);
 
   // Slight inset overlap behind the opaque DOM front face eliminates subpixel gaps
-  const inset = 1;
+  const inset = 1 * scale;
   const iTL = { x: front.tl.x + inset, y: front.tl.y + inset };
   const iTR = { x: front.tr.x - inset, y: front.tr.y + inset };
   const iBR = { x: front.br.x - inset, y: front.br.y - inset };
   const iBL = { x: front.bl.x + inset, y: front.bl.y - inset };
 
-  // Side walls (drawn before top/bottom so colored cap edge stays crisp)
-  if (slab.showLeft) {
-    drawQuad(ctx, iTL, back.tl, back.bl, iBL, palette.left, sideStroke, lineWidth);
-  }
-  if (slab.showRight) {
-    drawQuad(ctx, iTR, back.tr, back.br, iBR, palette.right, sideStroke, lineWidth);
-  }
-  if (slab.showBottom) {
-    drawQuad(ctx, iBL, iBR, back.br, back.bl, palette.bottom, sideStroke, lineWidth);
-  }
-  if (slab.showTop) {
-    drawQuad(ctx, iTL, iTR, back.tr, back.tl, palette.top, topStroke, lineWidth);
-  }
-
-  ctx.restore();
+  const faces = svgEl.children;
+  updateSlabFace(
+    faces[0],
+    slab.showLeft,
+    slab.showLeft ? toLocalPoints(slab, node, proj, scale, iTL, back.tl, back.bl, iBL) : "",
+    palette.left,
+    sideStroke,
+    strokeWidth,
+  );
+  updateSlabFace(
+    faces[1],
+    slab.showRight,
+    slab.showRight ? toLocalPoints(slab, node, proj, scale, iTR, back.tr, back.br, iBR) : "",
+    palette.right,
+    sideStroke,
+    strokeWidth,
+  );
+  updateSlabFace(
+    faces[2],
+    slab.showBottom,
+    slab.showBottom ? toLocalPoints(slab, node, proj, scale, iBL, iBR, back.br, back.bl) : "",
+    palette.bottom,
+    sideStroke,
+    strokeWidth,
+  );
+  updateSlabFace(
+    faces[3],
+    slab.showTop,
+    slab.showTop ? toLocalPoints(slab, node, proj, scale, iTL, iTR, back.tr, back.tl) : "",
+    palette.top,
+    topStroke,
+    strokeWidth,
+  );
 }
 
 function isBoxInFrontOfNodes(minX, minY, maxX, maxY, depth, edge, nodeRects, hoveredId) {
@@ -397,21 +422,35 @@ function JsonGraph3DNode({
   }
 
   return (
-    <article
+    <div
       ref={(el) => registerRef(node.id, el)}
-      className={nodeClassName}
+      className={`json-graph-3d-node-wrap${isDimmed ? " is-dimmed" : ""}`}
       style={{
         width: `${node.width}px`,
         height: `${node.height}px`,
         visibility: "hidden",
       }}
-      onPointerEnter={() => onHover(node.id)}
-      onPointerLeave={() => onHover(null)}
-      onDoubleClick={(event) => {
-        event.stopPropagation();
-        onFocusNode(node.id);
-      }}
     >
+      <svg
+        className="json-graph-3d-slab"
+        width={node.width}
+        height={node.height}
+        aria-hidden="true"
+      >
+        <polygon strokeLinejoin="round" visibility="hidden" />
+        <polygon strokeLinejoin="round" visibility="hidden" />
+        <polygon strokeLinejoin="round" visibility="hidden" />
+        <polygon strokeLinejoin="round" visibility="hidden" />
+      </svg>
+      <article
+        className={nodeClassName}
+        onPointerEnter={() => onHover(node.id)}
+        onPointerLeave={() => onHover(null)}
+        onDoubleClick={(event) => {
+          event.stopPropagation();
+          onFocusNode(node.id);
+        }}
+      >
       <div className="json-graph-node-heading">
         <strong title={data.pathLabel}>
           <HighlightedText text={data.label} query={searchQuery} />
@@ -472,7 +511,8 @@ function JsonGraph3DNode({
       ) : (
         <p className="json-graph-empty">Child nodes connected below</p>
       )}
-    </article>
+      </article>
+    </div>
   );
 }
 
@@ -853,12 +893,17 @@ export default function JsonGraph3D({
             : Math.max(0.68, Math.min(1, 0.56 + clampedScale * 0.55));
 
           const slab = computeNodeSlab(node, proj, camera, viewport, clampedScale);
-          drawNodeSlab(ctx, slab, node.data.kind, {
-            isDimmed,
-            isHovered,
-            isMatch,
-            opacity,
-          });
+          if (el) {
+            updateNodeSlabSvg(
+              el.firstElementChild,
+              slab,
+              node,
+              proj,
+              clampedScale,
+              node.data.kind,
+              { isDimmed, isHovered, isMatch },
+            );
+          }
 
           nodeRects.push({
             id: node.id,
