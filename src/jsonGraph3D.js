@@ -16,6 +16,12 @@ const MIN_PITCH = -1.42;
 const MAX_PITCH = 1.42;
 const MIN_DISTANCE = 260;
 const MAX_DISTANCE = 9000;
+const NODE_THICKNESS = Object.freeze({
+  root: 22,
+  object: 16,
+  array: 14,
+  value: 11,
+});
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -366,5 +372,66 @@ export function interpolateCamera(from, to, t) {
       y: from.target.y + (to.target.y - from.target.y) * k,
       z: from.target.z + (to.target.z - from.target.z) * k,
     },
+  };
+}
+
+export function getNodeThickness(node) {
+  if (node?.depth === 0) return NODE_THICKNESS.root;
+  const kind = node?.data?.kind;
+  return NODE_THICKNESS[kind] ?? NODE_THICKNESS.object;
+}
+
+/**
+ * Computes screen-space corner coordinates for a node's extruded 3D slab
+ * aligned with its billboarded front face. Combines perspective parallax,
+ * camera yaw/orbit angle, and camera pitch so every node reads with real
+ * thickness from any viewing angle while keeping card text razor sharp.
+ */
+export function computeNodeSlab(node, projected, camera, viewport, scale) {
+  const thickness = getNodeThickness(node);
+  const hw = (node.width * scale) / 2;
+  const hh = (node.height * scale) / 2;
+  const basePx = thickness * scale;
+
+  const halfW = Math.max(1, viewport.width / 2);
+  const halfH = Math.max(1, viewport.height / 2);
+  const perspX = -((projected.x - halfW) / halfW) * 0.42;
+  const perspY = -((projected.y - halfH) / halfH) * 0.24;
+
+  const yawSource =
+    (node.ringRadius ?? 0) > 0
+      ? (node.angle ?? 0) - camera.yaw
+      : camera.yaw;
+  const yawBias = Math.sin(yawSource) * 0.68;
+  const pitchBias = -Math.sin(camera.pitch) * 0.92;
+
+  const dirX = clamp(perspX + yawBias, -0.95, 0.95);
+  const dirY = clamp(perspY + pitchBias, -0.98, 0.98);
+
+  const bx = projected.x + dirX * basePx;
+  const by = projected.y + dirY * basePx;
+
+  const taper = 1 - Math.min(0.12, (thickness / Math.max(200, projected.depth)) * 0.85);
+  const bw = hw * taper;
+  const bh = hh * taper;
+
+  const fTL = { x: projected.x - hw, y: projected.y - hh };
+  const fTR = { x: projected.x + hw, y: projected.y - hh };
+  const fBR = { x: projected.x + hw, y: projected.y + hh };
+  const fBL = { x: projected.x - hw, y: projected.y + hh };
+
+  const bTL = { x: bx - bw, y: by - bh };
+  const bTR = { x: bx + bw, y: by - bh };
+  const bBR = { x: bx + bw, y: by + bh };
+  const bBL = { x: bx - bw, y: by + bh };
+
+  return {
+    thickness,
+    front: { tl: fTL, tr: fTR, br: fBR, bl: fBL },
+    back: { tl: bTL, tr: bTR, br: bBR, bl: bBL },
+    showTop: bTL.y < fTL.y - 0.25,
+    showBottom: bBL.y > fBL.y + 0.25,
+    showLeft: bTL.x < fTL.x - 0.25,
+    showRight: bTR.x > fTR.x + 0.25,
   };
 }

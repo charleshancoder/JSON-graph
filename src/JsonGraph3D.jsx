@@ -7,6 +7,7 @@ import {
 import {
   DEFAULT_CAMERA,
   computeCameraBasis,
+  computeNodeSlab,
   easeOutCubic,
   fitCameraToBounds,
   interpolateCamera,
@@ -229,6 +230,122 @@ function drawArrowhead(ctx, tipX, tipY, fromX, fromY, color, size) {
   ctx.restore();
 }
 
+const SLAB_PALETTES = Object.freeze({
+  object: {
+    top: "#5f946a",
+    topEdge: "#446e4c",
+    left: "#e4e3da",
+    right: "#d2d1c6",
+    bottom: "#bebdb2",
+    edge: "#9d9c91",
+  },
+  array: {
+    top: "#c4961a",
+    topEdge: "#8a670d",
+    left: "#e5e1d6",
+    right: "#d4cfc2",
+    bottom: "#c0bbb0",
+    edge: "#9f9a8d",
+  },
+  value: {
+    top: "#9d886f",
+    topEdge: "#6e5f4d",
+    left: "#e3e0d8",
+    right: "#d2cec4",
+    bottom: "#bdb9ae",
+    edge: "#9c988e",
+  },
+  dimmed: {
+    top: "#c9c8c0",
+    topEdge: "#b3b2aa",
+    left: "#e7e6df",
+    right: "#dcdbd3",
+    bottom: "#cecdc5",
+    edge: "#c0bfb7",
+  },
+});
+
+function drawQuad(ctx, a, b, c, d, fill, stroke, lineWidth) {
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.lineTo(c.x, c.y);
+  ctx.lineTo(d.x, d.y);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+}
+
+function drawNodeSlab(ctx, slab, kind, options) {
+  const { isDimmed, isHovered, isMatch, opacity } = options;
+  const { front, back } = slab;
+  const palette = isDimmed
+    ? SLAB_PALETTES.dimmed
+    : SLAB_PALETTES[kind] ?? SLAB_PALETTES.object;
+
+  const sideStroke = isDimmed
+    ? palette.edge
+    : isHovered
+      ? "#6e6d64"
+      : isMatch
+        ? "#807f75"
+        : palette.edge;
+  const topStroke = isDimmed
+    ? palette.topEdge
+    : isHovered
+      ? "#24252190"
+      : palette.topEdge;
+  const lineWidth = isHovered ? 1.15 : 0.9;
+
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  ctx.lineJoin = "round";
+
+  // Slight inset overlap behind the opaque DOM front face eliminates subpixel gaps
+  const inset = 1;
+  const iTL = { x: front.tl.x + inset, y: front.tl.y + inset };
+  const iTR = { x: front.tr.x - inset, y: front.tr.y + inset };
+  const iBR = { x: front.br.x - inset, y: front.br.y - inset };
+  const iBL = { x: front.bl.x + inset, y: front.bl.y - inset };
+
+  // Side walls (drawn before top/bottom so colored cap edge stays crisp)
+  if (slab.showLeft) {
+    drawQuad(ctx, iTL, back.tl, back.bl, iBL, palette.left, sideStroke, lineWidth);
+  }
+  if (slab.showRight) {
+    drawQuad(ctx, iTR, back.tr, back.br, iBR, palette.right, sideStroke, lineWidth);
+  }
+  if (slab.showBottom) {
+    drawQuad(ctx, iBL, iBR, back.br, back.bl, palette.bottom, sideStroke, lineWidth);
+  }
+  if (slab.showTop) {
+    drawQuad(ctx, iTL, iTR, back.tr, back.tl, palette.top, topStroke, lineWidth);
+  }
+
+  ctx.restore();
+}
+
+function isBoxInFrontOfNodes(minX, minY, maxX, maxY, depth, edge, nodeRects, hoveredId) {
+  let overlapsFarther = false;
+  for (let i = 0; i < nodeRects.length; i += 1) {
+    const rect = nodeRects[i];
+    if (rect.id === edge.source || rect.id === edge.target) continue;
+    if (rect.right < minX || rect.left > maxX || rect.bottom < minY || rect.top > maxY) {
+      continue;
+    }
+    if (rect.id === hoveredId || rect.depth <= depth) {
+      return false;
+    }
+    overlapsFarther = true;
+  }
+  return overlapsFarther;
+}
+
 function JsonGraph3DNode({
   node,
   searchQuery,
@@ -377,6 +494,7 @@ export default function JsonGraph3D({
 
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
+  const frontCanvasRef = useRef(null);
   const fullscreenButtonRef = useRef(null);
   const nodeElementsRef = useRef(new Map());
 
@@ -497,9 +615,11 @@ export default function JsonGraph3D({
     const camera = cameraRef.current;
     const basis = computeCameraBasis(camera);
     const canvas = canvasRef.current;
+    const frontCanvas = frontCanvasRef.current;
 
     if (canvas) {
       const ctx = canvas.getContext("2d");
+      const frontCtx = frontCanvas ? frontCanvas.getContext("2d") : null;
       if (ctx) {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const targetW = Math.round(viewport.width * dpr);
@@ -508,10 +628,19 @@ export default function JsonGraph3D({
           canvas.width = targetW;
           canvas.height = targetH;
         }
+        if (frontCanvas && (frontCanvas.width !== targetW || frontCanvas.height !== targetH)) {
+          frontCanvas.width = targetW;
+          frontCanvas.height = targetH;
+        }
 
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.fillStyle = "#f4f3ed";
         ctx.fillRect(0, 0, viewport.width, viewport.height);
+
+        if (frontCtx) {
+          frontCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          frontCtx.clearRect(0, 0, viewport.width, viewport.height);
+        }
 
         drawFloorGrid(ctx, activeLayout, camera, viewport, basis);
 
@@ -559,7 +688,7 @@ export default function JsonGraph3D({
           ctx.fillStyle = isDimmed
             ? "rgba(36, 37, 33, 0.025)"
             : isFocused
-              ? "rgba(183, 53, 36, 0.12)"
+              ? "rgba(37, 99, 235, 0.12)"
               : "rgba(36, 37, 33, 0.065)";
           ctx.beginPath();
           ctx.ellipse(floorPoint.x, floorPoint.y, rx, ry, 0, 0, Math.PI * 2);
@@ -570,7 +699,7 @@ export default function JsonGraph3D({
             ctx.save();
             ctx.setLineDash([2, 4]);
             ctx.strokeStyle = isFocused
-              ? "rgba(183, 53, 36, 0.45)"
+              ? "rgba(37, 99, 235, 0.45)"
               : isDimmed
                 ? "rgba(190, 189, 180, 0.15)"
                 : "rgba(166, 165, 155, 0.36)";
@@ -583,7 +712,7 @@ export default function JsonGraph3D({
 
             // Ground anchor dot
             ctx.fillStyle = isFocused
-              ? "rgba(183, 53, 36, 0.7)"
+              ? "rgba(37, 99, 235, 0.7)"
               : isDimmed
                 ? "rgba(180, 179, 170, 0.25)"
                 : "rgba(138, 137, 128, 0.55)";
@@ -594,7 +723,7 @@ export default function JsonGraph3D({
           }
         }
 
-        // Depth-sort edges (farthest first)
+        // Depth-sort edges (farthest first) and cache geometry for front-pass occlusion
         const edgeDrawList = [];
         for (const edge of activeLayout.edges) {
           const src = projectedNodes.get(edge.source);
@@ -605,6 +734,7 @@ export default function JsonGraph3D({
         }
         edgeDrawList.sort((a, b) => b.midDepth - a.midDepth);
 
+        const drawnEdges = [];
         for (const { edge, src, tgt } of edgeDrawList) {
           const p0 = {
             x: src.pos.x,
@@ -640,12 +770,15 @@ export default function JsonGraph3D({
           const strokeColor = isDimmed
             ? "rgba(208, 207, 199, 0.45)"
             : isHighlighted
-              ? "rgba(183, 53, 36, 0.85)"
+              ? "rgba(37, 99, 235, 0.85)"
               : "rgba(128, 127, 118, 0.78)";
+          const lineWidth = isHighlighted
+            ? 2
+            : Math.max(1, Math.min(2, avgScale * 2.1));
 
           ctx.save();
           ctx.strokeStyle = strokeColor;
-          ctx.lineWidth = isHighlighted ? 2 : Math.max(1, Math.min(2, avgScale * 2.1));
+          ctx.lineWidth = lineWidth;
           ctx.beginPath();
           ctx.moveTo(points[0].x, points[0].y);
           for (let i = 1; i < points.length; i += 1) {
@@ -657,20 +790,14 @@ export default function JsonGraph3D({
           const start = points[0];
           const end = points[points.length - 1];
           const prev = points[points.length - 2];
+          const startDotRadius = Math.max(2, Math.min(3.5, start.scale * 4));
+          const arrowSize = Math.max(5.5, Math.min(9.5, end.scale * 11));
           ctx.fillStyle = strokeColor;
           ctx.beginPath();
-          ctx.arc(start.x, start.y, Math.max(2, Math.min(3.5, start.scale * 4)), 0, Math.PI * 2);
+          ctx.arc(start.x, start.y, startDotRadius, 0, Math.PI * 2);
           ctx.fill();
 
-          drawArrowhead(
-            ctx,
-            end.x,
-            end.y,
-            prev.x,
-            prev.y,
-            strokeColor,
-            Math.max(5.5, Math.min(9.5, end.scale * 11)),
-          );
+          drawArrowhead(ctx, end.x, end.y, prev.x, prev.y, strokeColor, arrowSize);
 
           // Edge label pill at midpoint
           if (edge.label && avgScale > 0.32) {
@@ -678,9 +805,20 @@ export default function JsonGraph3D({
             drawRoundedLabel(ctx, edge.label, mid.x, mid.y, isDimmed);
           }
           ctx.restore();
+
+          drawnEdges.push({
+            edge,
+            points,
+            avgScale,
+            strokeColor,
+            lineWidth,
+            startDotRadius,
+            arrowSize,
+            isDimmed,
+          });
         }
 
-        // Update DOM node cards directly for 60fps depth-sorted projection
+        // Depth-sort nodes (farthest first) for both 3D slab drawing and DOM z-order
         const depthOrdered = activeLayout.nodes
           .map((node) => ({ node, proj: projectedNodes.get(node.id)?.proj }))
           .filter((item) => item.proj);
@@ -688,45 +826,163 @@ export default function JsonGraph3D({
         depthOrdered.sort((a, b) => b.proj.depth - a.proj.depth);
 
         const maxIndex = depthOrdered.length;
+        const margin = 320;
+        const nodeRects = [];
         for (let i = 0; i < maxIndex; i += 1) {
           const { node, proj } = depthOrdered[i];
           const el = nodeElementsRef.current.get(node.id);
-          if (!el) continue;
 
-          if (!proj.visible) {
-            el.style.visibility = "hidden";
-            continue;
-          }
-
-          const margin = 320;
           const offscreen =
+            !proj.visible ||
             proj.x < -margin ||
             proj.x > viewport.width + margin ||
             proj.y < -margin ||
             proj.y > viewport.height + margin;
 
           if (offscreen) {
-            el.style.visibility = "hidden";
+            if (el) el.style.visibility = "hidden";
             continue;
           }
 
           const clampedScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, proj.scale));
-          const isDimmed = searchActive && !matchIds.has(node.id);
+          const isMatch = searchActive && matchIds.has(node.id);
+          const isDimmed = searchActive && !isMatch;
           const isHovered = hoveredId === node.id;
+          const opacity = isDimmed
+            ? 0.3
+            : Math.max(0.68, Math.min(1, 0.56 + clampedScale * 0.55));
 
+          const slab = computeNodeSlab(node, proj, camera, viewport, clampedScale);
+          drawNodeSlab(ctx, slab, node.data.kind, {
+            isDimmed,
+            isHovered,
+            isMatch,
+            opacity,
+          });
+
+          nodeRects.push({
+            id: node.id,
+            depth: proj.depth,
+            left: Math.min(slab.front.tl.x, slab.back.tl.x),
+            right: Math.max(slab.front.tr.x, slab.back.tr.x),
+            top: Math.min(slab.front.tl.y, slab.back.tl.y),
+            bottom: Math.max(slab.front.bl.y, slab.back.bl.y),
+          });
+
+          if (!el) continue;
           el.style.visibility = "visible";
           el.style.zIndex = String(isHovered ? maxIndex + 20 : i + 1);
           el.style.transform = `translate3d(${proj.x.toFixed(1)}px, ${proj.y.toFixed(1)}px, 0) translate(-50%, -50%) scale(${clampedScale.toFixed(3)})`;
-
-          // Gentle depth fade only on non-dimmed distant cards
-          if (isDimmed) {
-            el.style.opacity = "0.3";
-          } else {
-            const depthOpacity = Math.max(0.68, Math.min(1, 0.56 + clampedScale * 0.55));
-            el.style.opacity = depthOpacity.toFixed(2);
-          }
-
+          el.style.opacity = opacity.toFixed(2);
           el.classList.toggle("is-compact", clampedScale < COMPACT_SCALE_THRESHOLD);
+        }
+
+        // Front overlay pass: redraw edge segments that lie closer than overlapped nodes
+        if (frontCtx && nodeRects.length > 0) {
+          for (let e = 0; e < drawnEdges.length; e += 1) {
+            const {
+              edge,
+              points,
+              avgScale,
+              strokeColor,
+              lineWidth,
+              startDotRadius,
+              arrowSize,
+              isDimmed,
+            } = drawnEdges[e];
+
+            const pad = lineWidth + 1;
+            let drawing = false;
+            frontCtx.save();
+            frontCtx.strokeStyle = strokeColor;
+            frontCtx.lineWidth = lineWidth;
+            frontCtx.lineCap = "round";
+            frontCtx.lineJoin = "round";
+            frontCtx.beginPath();
+
+            for (let i = 1; i < points.length; i += 1) {
+              const a = points[i - 1];
+              const b = points[i];
+              const segDepth = (a.depth + b.depth) / 2;
+              const inFront = isBoxInFrontOfNodes(
+                Math.min(a.x, b.x) - pad,
+                Math.min(a.y, b.y) - pad,
+                Math.max(a.x, b.x) + pad,
+                Math.max(a.y, b.y) + pad,
+                segDepth,
+                edge,
+                nodeRects,
+                hoveredId,
+              );
+              if (inFront) {
+                if (!drawing) {
+                  frontCtx.moveTo(a.x, a.y);
+                  drawing = true;
+                }
+                frontCtx.lineTo(b.x, b.y);
+              } else {
+                drawing = false;
+              }
+            }
+            frontCtx.stroke();
+
+            const start = points[0];
+            if (
+              isBoxInFrontOfNodes(
+                start.x - startDotRadius,
+                start.y - startDotRadius,
+                start.x + startDotRadius,
+                start.y + startDotRadius,
+                start.depth,
+                edge,
+                nodeRects,
+                hoveredId,
+              )
+            ) {
+              frontCtx.fillStyle = strokeColor;
+              frontCtx.beginPath();
+              frontCtx.arc(start.x, start.y, startDotRadius, 0, Math.PI * 2);
+              frontCtx.fill();
+            }
+
+            const end = points[points.length - 1];
+            const prev = points[points.length - 2];
+            if (
+              isBoxInFrontOfNodes(
+                end.x - arrowSize,
+                end.y - arrowSize,
+                end.x + arrowSize,
+                end.y + arrowSize,
+                end.depth,
+                edge,
+                nodeRects,
+                hoveredId,
+              )
+            ) {
+              drawArrowhead(frontCtx, end.x, end.y, prev.x, prev.y, strokeColor, arrowSize);
+            }
+
+            if (edge.label && avgScale > 0.32) {
+              const mid = points[Math.floor(points.length / 2)];
+              const labelHalfW = edge.label.length * 3.1 + 6;
+              const labelHalfH = 9;
+              if (
+                isBoxInFrontOfNodes(
+                  mid.x - labelHalfW,
+                  mid.y - labelHalfH,
+                  mid.x + labelHalfW,
+                  mid.y + labelHalfH,
+                  mid.depth,
+                  edge,
+                  nodeRects,
+                  hoveredId,
+                )
+              ) {
+                drawRoundedLabel(frontCtx, edge.label, mid.x, mid.y, isDimmed);
+              }
+            }
+            frontCtx.restore();
+          }
         }
       }
     }
@@ -1094,6 +1350,11 @@ export default function JsonGraph3D({
         onContextMenu={(event) => event.preventDefault()}
       >
         <canvas ref={canvasRef} className="json-graph-3d-canvas" aria-hidden="true" />
+        <canvas
+          ref={frontCanvasRef}
+          className="json-graph-3d-canvas json-graph-3d-canvas-front"
+          aria-hidden="true"
+        />
 
         <div className="json-graph-3d-nodes">
           {layout.nodes.map((node) => {

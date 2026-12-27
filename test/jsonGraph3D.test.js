@@ -3,7 +3,9 @@ import test from "node:test";
 import {
   DEFAULT_CAMERA,
   computeCameraBasis,
+  computeNodeSlab,
   fitCameraToBounds,
+  getNodeThickness,
   interpolateCamera,
   layoutJsonGraph3D,
   orbitCamera,
@@ -79,4 +81,33 @@ test("fits, orbits, zooms, pans, and interpolates the 3D camera", () => {
   const midpoint = interpolateCamera(DEFAULT_CAMERA, fit, 0.5);
   assert.ok(Number.isFinite(midpoint.distance));
   assert.deepEqual(Object.keys(midpoint.target).sort(), ["x", "y", "z"]);
+});
+
+test("computes extruded 3D node slabs reacting to camera angle", () => {
+  const layout = layoutJsonGraph3D({
+    name: "Root",
+    items: [{ id: 1 }],
+  });
+  const root = layout.nodes.find((node) => node.depth === 0);
+  const child = layout.nodes.find((node) => node.depth > 0);
+  assert.ok(root && child);
+  assert.ok(getNodeThickness(root) > getNodeThickness(child));
+
+  const viewport = { width: 1000, height: 700 };
+  const projected = { x: 500, y: 350, scale: 0.75, depth: 900, visible: true };
+
+  const above = computeNodeSlab(root, projected, { yaw: 0.5, pitch: 0.4 }, viewport, 0.75);
+  assert.equal(above.showTop, true);
+  assert.equal(above.showBottom, false);
+  assert.equal(above.showRight, true);
+
+  const below = computeNodeSlab(root, projected, { yaw: -0.5, pitch: -0.4 }, viewport, 0.75);
+  assert.equal(below.showBottom, true);
+  assert.equal(below.showTop, false);
+  assert.equal(below.showLeft, true);
+
+  // Back face tapers slightly smaller than front face for perspective depth
+  const frontWidth = above.front.tr.x - above.front.tl.x;
+  const backWidth = above.back.tr.x - above.back.tl.x;
+  assert.ok(backWidth < frontWidth);
 });

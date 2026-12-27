@@ -1306,10 +1306,16 @@ select:focus-visible {
 
 .json-graph-3d-canvas {
   display: block;
+  z-index: 0;
   pointer-events: none;
 }
 
+.json-graph-3d-canvas-front {
+  z-index: 2;
+}
+
 .json-graph-3d-nodes {
+  z-index: 1;
   pointer-events: none;
   perspective: 1200px;
 }
@@ -1323,10 +1329,12 @@ select:focus-visible {
   pointer-events: auto;
   will-change: transform, opacity;
   overflow: hidden;
+  box-shadow: none;
 }
 
 .json-graph-3d-node.is-hovered {
-  box-shadow: 0 5px 16px #24252124;
+  border-color: #7d7c73;
+  box-shadow: 0 0 0 1px #7d7c7340;
 }
 
 .json-graph-3d-node.is-compact .json-graph-properties,
