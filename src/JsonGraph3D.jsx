@@ -1289,23 +1289,26 @@ export default function JsonGraph3D({
     }
     if (event.pointerType === "mouse" && event.button > 2) return;
 
-    cameraAnimRef.current = null;
     stageRef.current?.focus({ preventScroll: true });
-    event.currentTarget.setPointerCapture?.(event.pointerId);
 
     pointersRef.current.set(event.pointerId, {
       x: event.clientX,
       y: event.clientY,
+      startX: event.clientX,
+      startY: event.clientY,
       button: event.button,
       shiftKey: event.shiftKey,
+      moved: false,
+      captured: false,
     });
 
     if (pointersRef.current.size === 2) {
+      cameraAnimRef.current = null;
       const [a, b] = [...pointersRef.current.values()];
       pinchDistRef.current = Math.hypot(b.x - a.x, b.y - a.y);
       pinchCenterRef.current = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      setIsDragging(true);
     }
-    setIsDragging(true);
   }
 
   function handlePointerMove(event) {
@@ -1314,12 +1317,27 @@ export default function JsonGraph3D({
 
     const dx = event.clientX - prev.x;
     const dy = event.clientY - prev.y;
+    const totalMove = Math.hypot(event.clientX - prev.startX, event.clientY - prev.startY);
+    const moved = prev.moved || totalMove >= 4 || pointersRef.current.size >= 2;
+    let captured = prev.captured;
+
+    if (moved && !captured) {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      captured = true;
+      cameraAnimRef.current = null;
+      setIsDragging(true);
+    }
+
     pointersRef.current.set(event.pointerId, {
       ...prev,
       x: event.clientX,
       y: event.clientY,
       shiftKey: event.shiftKey,
+      moved,
+      captured,
     });
+
+    if (!moved) return;
 
     if (pointersRef.current.size === 2) {
       const [a, b] = [...pointersRef.current.values()];
@@ -1355,6 +1373,10 @@ export default function JsonGraph3D({
   }
 
   function handlePointerUp(event) {
+    const prev = pointersRef.current.get(event.pointerId);
+    if (prev?.captured && event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
     pointersRef.current.delete(event.pointerId);
     if (pointersRef.current.size < 2) {
       pinchDistRef.current = null;
