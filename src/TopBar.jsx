@@ -52,6 +52,43 @@ function MoreIcon() {
   );
 }
 
+function ShareIcon() {
+  return (
+    <svg
+      className="ui-icon"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="3.5" r="1.75" />
+      <circle cx="4" cy="8" r="1.75" />
+      <circle cx="12" cy="12.5" r="1.75" />
+      <path d="m5.55 7.12 4.9-2.74M5.55 8.88l4.9 2.74" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg
+      className="ui-icon"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m3.5 8.25 3 3 6-6.5" />
+    </svg>
+  );
+}
+
 export default function TopBar({
   isDrawerOpen,
   onToggleDrawer,
@@ -66,6 +103,9 @@ export default function TopBar({
   objectCount,
   lineCount,
   copyStatus,
+  canShare,
+  shareStatus,
+  onShare,
   canUndo,
   onUndo,
   onBeautify,
@@ -224,6 +264,28 @@ export default function TopBar({
       </div>
 
       <span className="topbar-sep" aria-hidden="true" />
+
+      <button
+        className={`topbar-share-button${shareStatus === "Copied" ? " is-copied" : ""}`}
+        type="button"
+        disabled={!canShare}
+        onClick={onShare}
+        title={
+          canShare
+            ? "Copy shareable URL with encoded JSON"
+            : "Fix JSON errors to share"
+        }
+        aria-label={
+          shareStatus === "Copied"
+            ? "Share link copied"
+            : "Share JSON via URL"
+        }
+      >
+        {shareStatus === "Copied" ? <CheckIcon /> : <ShareIcon />}
+        <span className="topbar-share-label">
+          {shareStatus === "Copied" ? "Copied" : "Share"}
+        </span>
+      </button>
 
       <div className="topbar-more" ref={menuContainerRef}>
         <button

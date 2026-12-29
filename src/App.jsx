@@ -21,6 +21,15 @@ import {
   getVisibleJsonGraph,
 } from "./jsonGraph.js";
 import { findJsonMatches } from "./jsonSearch.js";
+import {
+  SHARE_HASH_KEY,
+  SHARE_URL_WARN_LENGTH,
+  buildShareUrl,
+  decodePlainSharePayload,
+  decodeSharePayloadToJson,
+  encodeJsonToSharePayload,
+  getSharePayloadFromHash,
+} from "./shareUrl.js";
 
 const savedSourceKey = "json-graph.source";
 const savedPinKey = "json-graph.drawerPinned";
@@ -28,15 +37,59 @@ const defaultDrawerWidth = 440;
 const JsonGraph = lazy(() => import("./JsonGraph.jsx"));
 const JsonGraph3D = lazy(() => import("./JsonGraph3D.jsx"));
 
+function clearShareHash() {
+  if (typeof window === "undefined") return;
+  if (!getSharePayloadFromHash(window.location.hash)) return;
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}${window.location.search}`,
+  );
+}
+
 function readInitialState() {
   let initialSource = "";
   let initialPinned = false;
+  let pendingSharePayload = null;
+  let loadedFromShare = false;
+  let shareDecodeError = false;
+
   try {
-    initialSource = window.localStorage.getItem(savedSourceKey) ?? "";
     initialPinned = window.localStorage.getItem(savedPinKey) === "true";
   } catch {
-    initialSource = "";
     initialPinned = false;
+  }
+
+  const hashPayload =
+    typeof window !== "undefined"
+      ? getSharePayloadFromHash(window.location.hash)
+      : null;
+
+  if (hashPayload) {
+    if (hashPayload.startsWith("b:")) {
+      try {
+        const decoded = decodePlainSharePayload(hashPayload);
+        const parsedShared = parseJson(decoded);
+        if (!parsedShared.error) {
+          initialSource = formatJson(decoded, 2);
+          loadedFromShare = true;
+        } else {
+          shareDecodeError = true;
+        }
+      } catch {
+        shareDecodeError = true;
+      }
+    } else {
+      pendingSharePayload = hashPayload;
+    }
+  }
+
+  if (!loadedFromShare && !pendingSharePayload) {
+    try {
+      initialSource = window.localStorage.getItem(savedSourceKey) ?? "";
+    } catch {
+      initialSource = "";
+    }
   }
 
   const hasDocument = initialSource.trim().length > 0;
@@ -50,6 +103,9 @@ function readInitialState() {
     lastValid: initialLastValid,
     initialDrawerOpen: hasDocument && Boolean(parsed?.error),
     initialPinned,
+    pendingSharePayload,
+    loadedFromShare,
+    shareDecodeError,
   };
 }
 
@@ -91,6 +147,7 @@ export default function App() {
   });
 
   const [copyStatus, setCopyStatus] = useState("");
+  const [shareStatus, setShareStatus] = useState("");
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [undoSnapshot, setUndoSnapshot] = useState(null);
   const [toast, setToast] = useState(null);
@@ -99,6 +156,7 @@ export default function App() {
   const searchInputRef = useRef(null);
   const dragDepthRef = useRef(0);
   const copyTimerRef = useRef(null);
+  const shareTimerRef = useRef(null);
   const toastIdRef = useRef(0);
 
   const parsed = useMemo(() => parseJson(source), [source]);
@@ -200,6 +258,7 @@ export default function App() {
   useEffect(() => {
     return () => {
       if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      if (shareTimerRef.current) window.clearTimeout(shareTimerRef.current);
     };
   }, []);
 
@@ -207,6 +266,64 @@ export default function App() {
     toastIdRef.current += 1;
     setToast({ id: toastIdRef.current, message, canUndo });
   }, []);
+
+  useEffect(() => {
+    if (initial.loadedFromShare) {
+      showToast("Loaded shared JSON from URL");
+    } else if (initial.shareDecodeError) {
+      showToast("Could not load shared JSON from URL");
+      clearShareHash();
+    }
+  }, [initial.loadedFromShare, initial.shareDecodeError, showToast]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadFromHashPayload(payload) {
+      if (!payload) return;
+      try {
+        const decoded = await decodeSharePayloadToJson(payload);
+        if (cancelled) return;
+        const parsedShared = parseJson(decoded);
+        if (parsedShared.error) {
+          throw new Error(parsedShared.error.message);
+        }
+        const formatted = formatJson(decoded, 2);
+        setSource(formatted);
+        setHasDocument(true);
+        setLastValid({ value: parsedShared.value });
+        setLaunchpadDraft("");
+        setSearchQuery("");
+        setActiveMatchIndex(0);
+        setExpandedArrayIds(new Set());
+        setActiveDataView("graph");
+        setIsDrawerOpen(false);
+        setDocumentVersion((v) => v + 1);
+        showToast("Loaded shared JSON from URL");
+      } catch {
+        if (cancelled) return;
+        showToast("Could not load shared JSON from URL");
+        clearShareHash();
+      }
+    }
+
+    if (initial.pendingSharePayload) {
+      loadFromHashPayload(initial.pendingSharePayload);
+    }
+
+    function handleHashChange() {
+      const payload = getSharePayloadFromHash(window.location.hash);
+      if (payload) {
+        loadFromHashPayload(payload);
+      }
+    }
+
+    window.addEventListener("hashchange", handleHashChange);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("hashchange", handleHashChange);
+    };
+  }, [initial.pendingSharePayload, showToast]);
 
   const captureUndo = useCallback(() => {
     setUndoSnapshot({
@@ -265,8 +382,10 @@ export default function App() {
       setSearchQuery("");
       setActiveMatchIndex(0);
       setCopyStatus("");
+      setShareStatus("");
       setExpandedArrayIds(new Set());
       setDocumentVersion((v) => v + 1);
+      clearShareHash();
 
       if (!nextParsed.error) {
         setLastValid({ value: nextParsed.value });
@@ -473,6 +592,40 @@ export default function App() {
     copyTimerRef.current = window.setTimeout(() => setCopyStatus(""), 2500);
   }
 
+  async function shareSource() {
+    if (!hasDocument || parsed.error) return;
+    if (shareTimerRef.current) window.clearTimeout(shareTimerRef.current);
+
+    try {
+      const payload = await encodeJsonToSharePayload(source);
+      const shareUrl = buildShareUrl(window.location, payload);
+      window.history.replaceState(null, "", `#${SHARE_HASH_KEY}=${payload}`);
+
+      const isLarge = shareUrl.length > SHARE_URL_WARN_LENGTH;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        setShareStatus("Copied");
+        showToast(
+          isLarge
+            ? "Share link copied (large URL — may fail in some apps)"
+            : "Share link copied to clipboard",
+        );
+      } catch {
+        setShareStatus("URL updated");
+        showToast(
+          isLarge
+            ? "Share URL updated in address bar (large URL)"
+            : "Share URL updated in address bar",
+        );
+      }
+    } catch {
+      setShareStatus("Error");
+      showToast("Could not encode JSON into a share URL");
+    }
+
+    shareTimerRef.current = window.setTimeout(() => setShareStatus(""), 2500);
+  }
+
   function downloadSource() {
     const blob = new Blob([source], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -493,7 +646,9 @@ export default function App() {
     setSearchQuery("");
     setActiveMatchIndex(0);
     setCopyStatus("");
+    setShareStatus("");
     setExpandedArrayIds(new Set());
+    clearShareHash();
     showToast("Cleared document", true);
   }
 
@@ -600,6 +755,9 @@ export default function App() {
             objectCount={objects.length}
             lineCount={lineCount}
             copyStatus={copyStatus}
+            canShare={hasDocument && !effectiveError}
+            shareStatus={shareStatus}
+            onShare={shareSource}
             canUndo={Boolean(undoSnapshot)}
             onUndo={handleUndo}
             onBeautify={() => applyFormatting(2)}

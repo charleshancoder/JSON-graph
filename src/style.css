@@ -669,6 +669,40 @@ select:focus-visible {
   font-size: 10px;
 }
 
+.topbar-share-button {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.topbar-share-button:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: #eeede6;
+}
+
+.topbar-share-button.is-copied {
+  border-color: var(--valid);
+  background: #dce7dc;
+  color: #2f5436;
+}
+
+.topbar-share-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
 .topbar-more {
   position: relative;
   flex-shrink: 0;
@@ -2153,11 +2187,13 @@ select:focus-visible {
     display: none;
   }
 
-  .topbar-edit-label {
+  .topbar-edit-label,
+  .topbar-share-label {
     display: none;
   }
 
-  .topbar-edit-button {
+  .topbar-edit-button,
+  .topbar-share-button {
     padding: 0 8px;
   }
 
