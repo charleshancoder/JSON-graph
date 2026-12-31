@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   DEFAULT_CAMERA,
   computeCameraBasis,
+  computeNodeAnchor3D,
   computeNodeSlab,
   fitCameraToBounds,
   getNodeThickness,
@@ -110,4 +111,74 @@ test("computes extruded 3D node slabs reacting to camera angle", () => {
   const frontWidth = above.front.tr.x - above.front.tl.x;
   const backWidth = above.back.tr.x - above.back.tl.x;
   assert.ok(backWidth < frontWidth);
+});
+
+test("keeps 3D edge anchors flush with clamped billboarded node borders", () => {
+  const node = { width: 286, height: 180 };
+  const viewport = { width: 1000, height: 700 };
+  const camera = {
+    ...DEFAULT_CAMERA,
+    yaw: 0.62,
+    pitch: 0.55,
+    distance: 320,
+    target: { x: 0, y: 0, z: 0 },
+  };
+  const basis = computeCameraBasis(camera);
+  const pos = { x: 80, y: 60, z: -40 };
+  const proj = projectPoint3D(pos, camera, viewport, basis);
+  assert.ok(proj.visible);
+  assert.ok(proj.scale > 1.12, "camera should be zoomed in past MAX_SCALE");
+
+  const clampedScale = 1.12;
+  const topAnchor = computeNodeAnchor3D(node, pos, proj, basis, clampedScale, "top");
+  const bottomAnchor = computeNodeAnchor3D(node, pos, proj, basis, clampedScale, "bottom");
+
+  const topProj = projectPoint3D(topAnchor, camera, viewport, basis);
+  const bottomProj = projectPoint3D(bottomAnchor, camera, viewport, basis);
+  const expectedHalfH = (node.height * clampedScale) / 2;
+
+  assert.ok(topProj.visible && bottomProj.visible);
+  assert.ok(Math.abs(topProj.x - proj.x) < 0.001);
+  assert.ok(Math.abs(topProj.y - (proj.y - expectedHalfH)) < 0.001);
+  assert.ok(Math.abs(bottomProj.x - proj.x) < 0.001);
+  assert.ok(Math.abs(bottomProj.y - (proj.y + expectedHalfH)) < 0.001);
+  assert.ok(Math.abs(topProj.depth - proj.depth) < 0.001);
+  assert.ok(Math.abs(bottomProj.depth - proj.depth) < 0.001);
+});
+
+test("keeps anchors aligned when zoomed out below MIN_SCALE", () => {
+  const node = { width: 286, height: 220 };
+  const viewport = { width: 1000, height: 700 };
+  const camera = {
+    ...DEFAULT_CAMERA,
+    yaw: -0.4,
+    pitch: -0.45,
+    distance: 6000,
+    target: { x: 0, y: 0, z: 0 },
+  };
+  const basis = computeCameraBasis(camera);
+  const pos = { x: -240, y: 120, z: 180 };
+  const proj = projectPoint3D(pos, camera, viewport, basis);
+  assert.ok(proj.visible);
+  assert.ok(proj.scale < 0.24, "camera should be zoomed out below MIN_SCALE");
+
+  const clampedScale = 0.24;
+  const topProj = projectPoint3D(
+    computeNodeAnchor3D(node, pos, proj, basis, clampedScale, "top"),
+    camera,
+    viewport,
+    basis,
+  );
+  const bottomProj = projectPoint3D(
+    computeNodeAnchor3D(node, pos, proj, basis, clampedScale, "bottom"),
+    camera,
+    viewport,
+    basis,
+  );
+  const expectedHalfH = (node.height * clampedScale) / 2;
+
+  assert.ok(Math.abs(topProj.x - proj.x) < 0.001);
+  assert.ok(Math.abs(topProj.y - (proj.y - expectedHalfH)) < 0.001);
+  assert.ok(Math.abs(bottomProj.x - proj.x) < 0.001);
+  assert.ok(Math.abs(bottomProj.y - (proj.y + expectedHalfH)) < 0.001);
 });

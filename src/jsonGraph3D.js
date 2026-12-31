@@ -382,6 +382,37 @@ export function getNodeThickness(node) {
 }
 
 /**
+ * Computes the 3D world-space position corresponding to the top or bottom
+ * edge center of a billboarded node card rendered at `renderedScale`.
+ * Offsetting along the camera's `up` axis keeps depth and horizontal position
+ * identical to the node center so links and drop-lines stay flush with the
+ * card border at any zoom level or camera angle.
+ */
+export function computeNodeAnchor3D(
+  node,
+  pos,
+  projected,
+  basis,
+  renderedScale,
+  edge = "bottom",
+) {
+  const sign = edge === "top" ? 1 : -1;
+  if (!projected?.visible || !(projected.scale > 0)) {
+    return {
+      x: pos.x,
+      y: pos.y + sign * (node.height / 2),
+      z: pos.z,
+    };
+  }
+  const effectiveHalfH = (node.height / 2) * (renderedScale / projected.scale);
+  return {
+    x: pos.x + basis.up.x * effectiveHalfH * sign,
+    y: pos.y + basis.up.y * effectiveHalfH * sign,
+    z: pos.z + basis.up.z * effectiveHalfH * sign,
+  };
+}
+
+/**
  * Computes screen-space corner coordinates for a node's extruded 3D slab
  * aligned with its billboarded front face. Combines perspective parallax,
  * camera yaw/orbit angle, and camera pitch so every node reads with real

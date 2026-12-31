@@ -7,6 +7,7 @@ import {
 import {
   DEFAULT_CAMERA,
   computeCameraBasis,
+  computeNodeAnchor3D,
   computeNodeSlab,
   easeOutCubic,
   fitCameraToBounds,
@@ -694,14 +695,17 @@ export default function JsonGraph3D({
           nodeById.set(node.id, node);
           const pos = posMap.get(node.id) ?? node;
           const proj = projectPoint3D(pos, camera, viewport, basis);
-          projectedNodes.set(node.id, { pos, proj, node });
+          const clampedScale = proj.visible
+            ? Math.max(MIN_SCALE, Math.min(MAX_SCALE, proj.scale))
+            : MIN_SCALE;
+          projectedNodes.set(node.id, { pos, proj, node, clampedScale });
         }
 
         // Draw subtle ground shadows & vertical drop-lines
         for (const node of activeLayout.nodes) {
           const entry = projectedNodes.get(node.id);
           if (!entry || !entry.proj.visible) continue;
-          const { pos } = entry;
+          const { pos, proj, clampedScale } = entry;
           const floorPoint = projectPoint3D(
             { x: pos.x, y: activeLayout.floorY, z: pos.z },
             camera,
@@ -710,12 +714,11 @@ export default function JsonGraph3D({
           );
           if (!floorPoint.visible) continue;
 
-          const bottomPoint = projectPoint3D(
-            { x: pos.x, y: pos.y - node.height / 2, z: pos.z },
-            camera,
-            viewport,
-            basis,
-          );
+          const bottomPoint = {
+            x: proj.x,
+            y: proj.y + (node.height * clampedScale) / 2,
+            visible: true,
+          };
 
           const isFocused = hoveredId === node.id || (searchActive && matchIds.has(node.id));
           const isDimmed = searchActive && !matchIds.has(node.id);
@@ -776,25 +779,35 @@ export default function JsonGraph3D({
 
         const drawnEdges = [];
         for (const { edge, src, tgt } of edgeDrawList) {
-          const p0 = {
-            x: src.pos.x,
-            y: src.pos.y - src.node.height / 2,
-            z: src.pos.z,
-          };
-          const p3 = {
-            x: tgt.pos.x,
-            y: tgt.pos.y + tgt.node.height / 2,
-            z: tgt.pos.z,
-          };
+          const p0 = computeNodeAnchor3D(
+            src.node,
+            src.pos,
+            src.proj,
+            basis,
+            src.clampedScale,
+            "bottom",
+          );
+          const p3 = computeNodeAnchor3D(
+            tgt.node,
+            tgt.pos,
+            tgt.proj,
+            basis,
+            tgt.clampedScale,
+            "top",
+          );
           const verticalSpan = Math.max(80, Math.abs(p0.y - p3.y) * 0.52);
           const p1 = { x: p0.x, y: p0.y - verticalSpan, z: p0.z };
           const p2 = { x: p3.x, y: p3.y + verticalSpan, z: p3.z };
 
           const points = [];
+          let hasStartAnchor = false;
+          let hasEndAnchor = false;
           for (let i = 0; i <= EDGE_SAMPLES; i += 1) {
             const worldPt = evalCubicBezier3D(p0, p1, p2, p3, i / EDGE_SAMPLES);
             const screenPt = projectPoint3D(worldPt, camera, viewport, basis);
             if (!screenPt.visible) continue;
+            if (i === 0 && src.proj.visible) hasStartAnchor = true;
+            if (i === EDGE_SAMPLES && tgt.proj.visible) hasEndAnchor = true;
             points.push(screenPt);
           }
           if (points.length < 2) continue;
@@ -832,12 +845,16 @@ export default function JsonGraph3D({
           const prev = points[points.length - 2];
           const startDotRadius = Math.max(2, Math.min(3.5, start.scale * 4));
           const arrowSize = Math.max(5.5, Math.min(9.5, end.scale * 11));
-          ctx.fillStyle = strokeColor;
-          ctx.beginPath();
-          ctx.arc(start.x, start.y, startDotRadius, 0, Math.PI * 2);
-          ctx.fill();
+          if (hasStartAnchor) {
+            ctx.fillStyle = strokeColor;
+            ctx.beginPath();
+            ctx.arc(start.x, start.y, startDotRadius, 0, Math.PI * 2);
+            ctx.fill();
+          }
 
-          drawArrowhead(ctx, end.x, end.y, prev.x, prev.y, strokeColor, arrowSize);
+          if (hasEndAnchor) {
+            drawArrowhead(ctx, end.x, end.y, prev.x, prev.y, strokeColor, arrowSize);
+          }
 
           // Edge label pill at midpoint
           if (edge.label && avgScale > 0.32) {
@@ -854,6 +871,8 @@ export default function JsonGraph3D({
             lineWidth,
             startDotRadius,
             arrowSize,
+            hasStartAnchor,
+            hasEndAnchor,
             isDimmed,
           });
         }
@@ -933,6 +952,8 @@ export default function JsonGraph3D({
               lineWidth,
               startDotRadius,
               arrowSize,
+              hasStartAnchor,
+              hasEndAnchor,
               isDimmed,
             } = drawnEdges[e];
 
@@ -973,6 +994,7 @@ export default function JsonGraph3D({
 
             const start = points[0];
             if (
+              hasStartAnchor &&
               isBoxInFrontOfNodes(
                 start.x - startDotRadius,
                 start.y - startDotRadius,
@@ -993,6 +1015,7 @@ export default function JsonGraph3D({
             const end = points[points.length - 1];
             const prev = points[points.length - 2];
             if (
+              hasEndAnchor &&
               isBoxInFrontOfNodes(
                 end.x - arrowSize,
                 end.y - arrowSize,
